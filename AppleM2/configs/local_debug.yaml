@@ -1,0 +1,42 @@
+# 本地 debug 配置（Apple M2 / MPS）
+# 对应 Plan.md 第 5 节"配置分离"：本地 debug 用小模型、小 batch、fp32、no-FSDP。
+# 与云端生产配置（7B + FSDP + fp16）严格区分，互不污染。
+
+# ---- 运行模式 ----
+mode: local_debug          # local_debug | cloud_prod
+local_debug: true          # true 时跳过 FSDP / NCCL / fp16
+
+# ---- 设备 ----
+device: auto               # auto | cuda | mps | cpu（auto: cuda > mps > cpu）
+mixed_precision: false     # MPS 对 fp16/autocast 支持不全，本地强制 fp32
+fsdp: false                # 本地单机不使用 FSDP
+
+# ---- 模型 ----
+model:
+  use_mock: true           # true: 用 MockMultiplyModel（4.89M）验证逻辑，不下载权重
+  # 若 use_mock=false，可指定一个小基座做真实结构验证（需自备权重）：
+  base_model_path: ""      # 例如本地小型 LLaMA；留空则必须 use_mock=true
+  hidden: 64               # mock 模型隐藏维度
+  feat_dim: 1024           # 多感官特征维度（与真实 feature_dict 对齐）
+
+# ---- 数据 ----
+data:
+  path: ../data/fake_questions.json
+  num_samples: 8           # 假数据条数
+  scene_objs: 6            # 每个场景的物体特征数
+  max_length: 256
+
+# ---- 训练 ----
+train:
+  epochs: 1
+  steps: 3                 # 冒烟测试只跑几步
+  batch_size: 2
+  lr: 1.0e-4
+
+# ---- 损失（与 fsdp_train.py 对齐）----
+loss:
+  answer_token_id: 22550   # 定位 "Answer:" 起点
+  attn_pos_weight: 5.0     # loss2 的 pos_weight
+  weight_pos: 1.0          # prediction==1 的权重
+  weight_neg: 0.2          # prediction==0 的权重
+  weight_ignore: 0.0       # prediction==-1 的权重

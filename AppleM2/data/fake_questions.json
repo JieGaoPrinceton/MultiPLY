@@ -1,0 +1,106 @@
+[
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. Is the pillow soft or hard?",
+    "answer": "soft",
+    "prediction": [
+      -1,
+      0,
+      1,
+      -1,
+      -1,
+      1
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. Is the pillow soft or hard?",
+    "answer": "soft",
+    "prediction": [
+      1,
+      0,
+      0,
+      1,
+      0,
+      0
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. What sound does the object make when hit?",
+    "answer": "metallic",
+    "prediction": [
+      1,
+      0,
+      1,
+      0,
+      0,
+      1
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. Is the pillow soft or hard?",
+    "answer": "soft",
+    "prediction": [
+      0,
+      1,
+      -1,
+      1,
+      0,
+      -1
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. Is the pillow soft or hard?",
+    "answer": "soft",
+    "prediction": [
+      1,
+      0,
+      0,
+      0,
+      -1,
+      0
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. What sound does the object make when hit?",
+    "answer": "metallic",
+    "prediction": [
+      -1,
+      1,
+      0,
+      1,
+      0,
+      0
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. What sound does the object make when hit?",
+    "answer": "metallic",
+    "prediction": [
+      0,
+      0,
+      1,
+      -1,
+      0,
+      0
+    ],
+    "_scene_objs": 6
+  },
+  {
+    "question": "<scene> You explore the room. You touch it <tactile> and hit it <sound>. You observe it <visual>. What sound does the object make when hit?",
+    "answer": "metallic",
+    "prediction": [
+      -1,
+      0,
+      1,
+      1,
+      0,
+      1
+    ],
+    "_scene_objs": 6
+  }
+]

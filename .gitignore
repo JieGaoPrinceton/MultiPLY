@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.eggs/
+build/
+dist/
+
+# 虚拟环境（本地，不入库）
+AppleM2/.venv/
+.venv/
+venv/
+env/
+
+# 模型权重 / 大数据（走云盘，不入库）
+*.pt
+*.bin
+*.pth
+*.ckpt
+data/hm3d/
+data/feature_dict/
+data/objaverse/
+data/ObjectFolder/
+data/audio_set/
+data/sampled_data/
+
+# HuggingFace 缓存
+.cache/
+
+# 系统/编辑器
+.DS_Store
+.idea/
+.vscode/
+*.swp
