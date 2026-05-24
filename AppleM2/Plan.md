@@ -48,28 +48,43 @@
 
 ## 3. AppleM2 目录规划（已全部落地）
 
-本目录已产出以下文件：
+本目录已演进为"补丁沙盒 + 自包含项目本体"双层结构，全部文件已产出：
 
 ```
 AppleM2/
 ├── Plan.md                      # [done] 本文件：总纲
+├── README.md                    # [done] 项目总入口（目录总览 / 快速开始）
 ├── 01_env_setup.md              # [done] P0：M2 环境搭建步骤 + 实测结果
 ├── 02_code_adaptation.md        # [done] P1-P2：设备抽象 + 缺失模块改造方案
 ├── 03_smoke_test.md             # [done] P3-P4：假数据冒烟测试与逻辑 debug
 ├── 04_cloud_handoff.md          # [done] P5-P6：云端训练/采集交接清单
-├── patches/                     # [done] 改造用的补丁/示例代码
+├── patches/                     # [done] 独立补丁/工具（逻辑验证沙盒）
 │   ├── device_utils.py          # [done] get_device() 等设备抽象（实测识别 mps）
 │   ├── distributed_stub.py      # [done] 缺失 distributed 模块的本地桩
 │   ├── make_fake_questions.py   # [done] 生成最小假问答数据
-│   └── local_train.py           # [done] 本地训练脚本（去 CUDA/FSDP/fp16，mock 模型）
+│   ├── local_train.py           # [done] 纯 mock 端到端冒烟脚本
+│   └── verify_token_registration.py  # [done] 真实 LLaMA 多感官 token 注册验证
 ├── configs/                     # [done] 本地 debug 配置
 │   └── local_debug.yaml         # [done] 小模型 / 小 batch / fp32 / no-FSDP
 ├── data/                        # [done] 假数据（冒烟测试用）
 │   └── fake_questions.json
+├── project/                     # [done] ★ 自包含的可运行项目本体
+│   ├── model_release/
+│   │   ├── llava/               # [原样拷贝] 定制版 LLaVA 包
+│   │   ├── device_utils.py      # [新增] 设备抽象（cuda/mps/cpu）
+│   │   ├── distributed.py       # [新增] distributed 桩（补原项目缺失模块）
+│   │   ├── dataset_m2.py        # [改动版] 原 dataset.py 的修复版
+│   │   └── fsdp_train_m2.py     # [改动版] 原 fsdp_train.py 的 M2 适配版
+│   ├── utils/                   # [原样拷贝] 通用工具
+│   └── simulator/               # [原样拷贝] 仿真模块（云端采集用）
 └── .venv/                       # 本地虚拟环境（不入 Git）
 ```
 
-> 说明：第 3 部分规划的全部文件已创建完成；冒烟测试已在 M2 的 MPS 上实测跑通。
+> 说明：
+> - `patches/` 是**逻辑验证沙盒**（独立小脚本，用于快速验证单点逻辑）；
+> - `project/` 是**自包含项目本体**（可直接运行的 M2 适配版训练流程，详见 [`README.md`](README.md)）；
+> - 原项目"不需改动"的部分原样拷贝进 `project/`，"需改动"的文件**改名加 `_m2`** 以区分原版。
+> - 冒烟测试已在 M2 的 MPS 上实测跑通（见 [`README.md`](README.md) §3.3）。
 
 ---
 
@@ -88,32 +103,34 @@ AppleM2/
 
 ### P1 代码改造（设备抽象）
 
-目标：消灭 [`../model_release/fsdp_train.py`](../model_release/fsdp_train.py:1) 中的 CUDA 硬编码，使其支持 `cuda/mps/cpu` 三态。
+目标：消灭原 `model_release/fsdp_train.py` 中的 CUDA 硬编码，使其支持 `cuda/mps/cpu` 三态。产物为自包含项目本体的 [`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py) + [`project/model_release/device_utils.py`](project/model_release/device_utils.py)。
 
-要点（详见后续 `02_code_adaptation.md`）：
-- 新增 `get_device()`，把所有 `.to("cuda")`（[行 85-158](../model_release/fsdp_train.py:85)）替换为 `.to(DEVICE)`。
-- 增加 `LOCAL_DEBUG` 开关：开启时**跳过 FSDP**、改 fp32、用普通 `DataLoader`。
+要点（详见 [`02_code_adaptation.md`](02_code_adaptation.md)）：
+- 新增 `get_device()`（[`project/model_release/device_utils.py`](project/model_release/device_utils.py)），把所有 `.to("cuda")` 替换为 `.to(DEVICE)`。
+- 增加 `LOCAL_DEBUG` / `--mock` 开关：开启时**跳过 FSDP**、改 fp32、用普通 `DataLoader`。
 - `torch.cuda.empty_cache()` / `current_device()` 做条件分支。
-- 保持云端路径不变（`LOCAL_DEBUG=False` 时仍走原 FSDP + fp16 + NCCL）。
+- 保持云端路径不变（云端仍用原仓库 `fsdp_train.py` 走 FSDP + fp16 + NCCL）。
 
-> 设计约束：**不破坏云端原有训练能力**。改造以"加分支"而非"删功能"为原则。
+> 设计约束：**不破坏云端原有训练能力**。改造以"加分支 / 另存 `_m2` 版"而非"删功能"为原则。
 
 ### P2 缺失模块补齐
 
-- `distributed.py`：本地 debug 用桩（`world_info_from_env()` 返回 `(0,0,1)`，`init_distributed_device` 直接返回 mps/cpu device）；云端用真实实现。
-- `LlaVa_Encoder`（[`../simulator/feature_extractor.py`](../simulator/feature_extractor.py:14)）：仿真采集才需要，本地可暂缓，放到 P6 云端补。
+- [`project/model_release/distributed.py`](project/model_release/distributed.py)：本地 debug 用桩（`world_info_from_env()` 返回 `(0,0,1)`，`init_distributed_device` 直接返回 mps/cpu device）；云端用真实实现。补丁沙盒对应 [`patches/distributed_stub.py`](patches/distributed_stub.py)。
+- [`project/model_release/dataset_m2.py`](project/model_release/dataset_m2.py)：修复原 `dataset.py` 的 `temperature_token_id` 未定义、`datasetg` 笔误、缺特征崩溃、裸 except。
+- `LlaVa_Encoder`（[`project/simulator/feature_extractor.py`](project/simulator/feature_extractor.py:14)）：仿真采集才需要，本地可暂缓，放到 P6 云端补。
 
 ### P3 假数据冒烟测试
 
-- 写 `make_fake_questions.py` 生成几条最小样本（利用 [`../model_release/dataset.py`](../model_release/dataset.py:70) 在缺特征时返回 `torch.randn` 占位的特性）。
-- 目标：本地 MPS 上跑通 1 个 training step，确认 forward / 双损失（[`train_one_epoch`](../model_release/fsdp_train.py:80)）/ backward 无异常、loss 为有限值。
+- 用 [`patches/make_fake_questions.py`](patches/make_fake_questions.py) 生成几条最小样本（利用 [`project/model_release/dataset_m2.py`](project/model_release/dataset_m2.py:70) 在缺特征时返回 `torch.randn` 占位的特性）。
+- 目标：本地 MPS 上跑通 1 个 training step，确认 forward / 双损失 / backward 无异常、loss 为有限值。
+- 自包含本体入口：[`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py)（`--mock --steps 3`，实测见 [`README.md`](README.md:88)）。
 
 ### P4 小模型逻辑 debug
 
-- 临时把 [`../model_release/fsdp_train.py`](../model_release/fsdp_train.py:229) 的基座换成小模型，验证：
-  - 多感官 token 注册（[`../model_release/llava/llava/model/builder.py`](../model_release/llava/llava/model/builder.py:136)）；
-  - 特征插入逻辑（[`../model_release/llava/llava/model/llava_arch.py`](../model_release/llava/llava/model/llava_arch.py:104)）；
-  - 物体选择注意力损失（[`../model_release/fsdp_train.py`](../model_release/fsdp_train.py:111)）。
+- 用 mock / 小基座验证 [`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py)：
+  - 多感官 token 注册（[`patches/verify_token_registration.py`](patches/verify_token_registration.py) 经代理下载真实 LLaMA 验证）；
+  - 特征插入逻辑（[`project/model_release/llava/`](project/model_release/llava) 模型架构）；
+  - 物体选择注意力损失（双损失分支，见 [`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py)）。
 
 ### P5 云端全量训练
 
@@ -127,13 +144,14 @@ AppleM2/
 
 ### P7 评估与回归
 
-- 本地用小模型 + 假数据跑 [`eval`](../model_release/fsdp_train.py:138) 验证评估逻辑；云端跑全量精度。
+- 本地用小模型 + 假数据跑 [`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py) 的评估逻辑；云端跑全量精度。
 
 ---
 
 ## 5. 同步与协作机制
 
 - **代码同步**：Git 为唯一真相源。设备差异全部由 `get_device()` / `LOCAL_DEBUG` 吸收，禁止本地/云端各改一份。
+- **本地/云端代码对应**：本地用自包含本体 [`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py)（fp32 / 单机 / mock 或小模型），云端用原仓库 `model_release/fsdp_train.py`（FSDP + fp16 + NCCL + 7B），二者共享同一套 [`project/model_release/llava/`](project/model_release/llava) 包与改造思路（详见 [`README.md`](README.md:112)）。
 - **数据同步**：小样本（冒烟测试用）入仓；大数据（HM3D / feature_dict / checkpoint）走对象存储或云盘，不入 Git。
 - **配置分离**：本地 debug 配置（小模型、batch=1、fp32、no-FSDP）与云端生产配置（7B、FSDP、fp16）分别放 `configs/`。
 
@@ -154,14 +172,15 @@ AppleM2/
 ## 7. 下一步行动
 
 **已完成（本地 P0–P4 全部通过 + 第 3 部分目录全部落地）：**
-1. ✅ 创建 [`Plan.md`](Plan.md)（本文件）。
+1. ✅ 创建 [`Plan.md`](Plan.md)（本文件）+ [`README.md`](README.md) 项目总入口。
 2. ✅ [`01_env_setup.md`](01_env_setup.md)：M2 环境搭建（实测 torch 2.12.0，MPS 可用）。
 3. ✅ [`02_code_adaptation.md`](02_code_adaptation.md) + [`patches/device_utils.py`](patches/device_utils.py) + [`patches/distributed_stub.py`](patches/distributed_stub.py)。
 4. ✅ [`03_smoke_test.md`](03_smoke_test.md) + [`patches/make_fake_questions.py`](patches/make_fake_questions.py) + [`patches/local_train.py`](patches/local_train.py)。
 5. ✅ [`04_cloud_handoff.md`](04_cloud_handoff.md)：云端训练/采集交接清单。
 6. ✅ [`configs/local_debug.yaml`](configs/local_debug.yaml) 本地 debug 配置。
-7. ✅ P3 冒烟测试在 MPS 上跑通（forward / 双损失 / backward）。
-8. ✅ P4 真实模型验证：[`patches/verify_token_registration.py`](patches/verify_token_registration.py) 经代理下载真实 LLaMA，验证多感官 token 注册全部通过（transformers 4.31.0 等依赖已装）。
+7. ✅ 自包含项目本体落地：[`project/model_release/fsdp_train_m2.py`](project/model_release/fsdp_train_m2.py)、[`project/model_release/dataset_m2.py`](project/model_release/dataset_m2.py)、[`project/model_release/device_utils.py`](project/model_release/device_utils.py)、[`project/model_release/distributed.py`](project/model_release/distributed.py)，并原样拷贝 [`project/model_release/llava/`](project/model_release/llava)、[`project/utils/`](project/utils)、[`project/simulator/`](project/simulator)。
+8. ✅ P3 冒烟测试在 MPS 上跑通（forward / 双损失 / backward），自包含本体 `fsdp_train_m2.py --mock --steps 3` 实测通过（见 [`README.md`](README.md:88)）。
+9. ✅ P4 真实模型验证：[`patches/verify_token_registration.py`](patches/verify_token_registration.py) 经代理下载真实 LLaMA，验证多感官 token 注册全部通过（transformers 4.31.0 等依赖已装）。
 
 **下一步（云端 P5–P7）：**
 - ⬜ P5 云端全量训练（恢复 FSDP+fp16+NCCL，见 [`04_cloud_handoff.md`](04_cloud_handoff.md) 第 3 节）。
